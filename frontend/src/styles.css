@@ -20,7 +20,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -108,20 +109,33 @@ button {
 }
 
 input,
-select {
+select,
+textarea {
   width: 100%;
-  height: 46px;
   border: 1px solid #d8dde3;
   border-radius: 8px;
-  padding: 0 13px;
   margin-top: 7px;
   color: #191f28;
   background: #ffffff;
   outline: none;
 }
 
+input,
+select {
+  height: 46px;
+  padding: 0 13px;
+}
+
+textarea {
+  min-height: 112px;
+  resize: vertical;
+  padding: 13px;
+  line-height: 1.55;
+}
+
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   border-color: #3182f6;
   box-shadow: 0 0 0 3px rgba(49, 130, 246, 0.14);
 }
@@ -157,6 +171,31 @@ select:focus {
 
 .primary-button.full {
   width: 100%;
+}
+
+.secondary-button.full {
+  width: 100%;
+}
+
+.pending-box {
+  display: grid;
+  gap: 8px;
+  margin: 24px 0;
+  padding: 16px;
+  border: 1px solid #d8dde3;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.pending-box strong {
+  color: #191f28;
+  font-size: 17px;
+}
+
+.pending-box p {
+  margin: 0;
+  color: #4b5563;
+  line-height: 1.6;
 }
 
 .error {
@@ -682,6 +721,25 @@ select:focus {
   background: #fff5f5;
 }
 
+.reason-field {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 18px;
+  color: #6b7280;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.reason-field textarea:disabled {
+  color: #4b5563;
+  background: #f8fafc;
+}
+
+.reason-field small {
+  color: #7b8794;
+  font-weight: 700;
+}
+
 .feedback {
   display: grid;
   grid-template-columns: 28px 1fr;
@@ -705,6 +763,34 @@ select:focus {
 .feedback small {
   display: block;
   margin: 0 0 6px;
+}
+
+.reason-review,
+.socratic-card {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.reason-review span,
+.socratic-card span,
+.socratic-card strong {
+  color: #4b5563;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.reason-review p,
+.socratic-card p {
+  color: #1f2937;
+  line-height: 1.6;
+}
+
+.feedback-action {
+  margin-top: 10px;
 }
 
 .history-panel {
@@ -748,6 +834,11 @@ select:focus {
   margin: 0;
   color: #374151;
   line-height: 1.5;
+}
+
+.history-reason {
+  color: #6b7280;
+  font-size: 13px;
 }
 
 .empty-text {

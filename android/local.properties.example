@@ -1,0 +1,3 @@
+# Copy this file to local.properties if Gradle cannot find your Android SDK.
+# Example on macOS:
+# sdk.dir=/Users/your-name/Library/Android/sdk

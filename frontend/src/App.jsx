@@ -22,6 +22,7 @@ const EMPTY_AUTH = {
   school_level: "middle",
   grade: 1,
 };
+const MIN_REASON_LENGTH = 5;
 
 function App() {
   const [token, setToken] = useState(localStorage.getItem("edu_token") || "");
@@ -32,8 +33,8 @@ function App() {
   const [mode, setMode] = useState("literacy");
   const [question, setQuestion] = useState(null);
   const [selectedIndex, setSelectedIndex] = useState(null);
+  const [studentReason, setStudentReason] = useState("");
   const [answerResult, setAnswerResult] = useState(null);
-  const [nextCountdown, setNextCountdown] = useState(null);
   const [progress, setProgress] = useState(null);
   const [subjects, setSubjects] = useState([]);
   const [presets, setPresets] = useState([]);
@@ -48,33 +49,16 @@ function App() {
     if (!token) return;
 
     apiFetch("/api/me", { token })
-      .then((data) => setUser(data.user))
-      .then(() => refreshProgress(token))
-      .then(() => loadTheory(token, subject))
-      .then(() => loadPendingQuestion(token))
+      .then(async (data) => {
+        setUser(data.user);
+        if (!isApproved(data.user)) return;
+
+        await refreshProgress(token);
+        await loadTheory(token, subject);
+        await loadPendingQuestion(token);
+      })
       .catch(() => logout());
   }, [token]);
-
-  useEffect(() => {
-    if (!answerResult?.is_correct || !question) return undefined;
-
-    setNextCountdown(3);
-    const intervalId = window.setInterval(() => {
-      setNextCountdown((count) => (count && count > 1 ? count - 1 : 1));
-    }, 1000);
-    const timeoutId = window.setTimeout(() => {
-      if (question.mode === "review") {
-        makeReviewQuestion();
-      } else {
-        makeQuestion(question.subject);
-      }
-    }, 3000);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.clearTimeout(timeoutId);
-    };
-  }, [answerResult, question?.id]);
 
   async function refreshProgress(activeToken = token) {
     const [progressData, subjectData] = await Promise.all([
@@ -120,8 +104,8 @@ function App() {
     }
     await loadTheory(activeToken, data.question.subject);
     setSelectedIndex(null);
+    setStudentReason("");
     setAnswerResult(null);
-    setNextCountdown(null);
     return data.question;
   }
 
@@ -133,8 +117,8 @@ function App() {
     if (!pending) {
       setQuestion(null);
       setSelectedIndex(null);
+      setStudentReason("");
       setAnswerResult(null);
-      setNextCountdown(null);
     }
   }
 
@@ -145,8 +129,8 @@ function App() {
     if (!pending) {
       setQuestion(null);
       setSelectedIndex(null);
+      setStudentReason("");
       setAnswerResult(null);
-      setNextCountdown(null);
     }
   }
 
@@ -165,6 +149,10 @@ function App() {
       localStorage.setItem("edu_token", data.token);
       setToken(data.token);
       setUser(data.user);
+      if (!isApproved(data.user)) {
+        setError("");
+        return;
+      }
       await refreshProgress(data.token);
       await loadTheory(data.token, subject);
       await loadPendingQuestion(data.token);
@@ -180,8 +168,8 @@ function App() {
     setLoading(true);
     setQuestionLoading(true);
     setSelectedIndex(null);
+    setStudentReason("");
     setAnswerResult(null);
-    setNextCountdown(null);
 
     try {
       const data = await apiFetch("/api/questions", {
@@ -206,8 +194,8 @@ function App() {
     setLoading(true);
     setQuestionLoading(true);
     setSelectedIndex(null);
+    setStudentReason("");
     setAnswerResult(null);
-    setNextCountdown(null);
 
     try {
       const data = await apiFetch("/api/review-question", {
@@ -228,6 +216,11 @@ function App() {
 
   async function submitAnswer() {
     if (selectedIndex === null || !question) return;
+    const reason = studentReason.trim();
+    if (reason.length < MIN_REASON_LENGTH) {
+      setError(`선택한 이유를 ${MIN_REASON_LENGTH}자 이상 적어주세요.`);
+      return;
+    }
 
     setError("");
     setLoading(true);
@@ -235,7 +228,7 @@ function App() {
       const data = await apiFetch("/api/answers", {
         token,
         method: "POST",
-        body: { question_id: question.id, selected_index: selectedIndex },
+        body: { question_id: question.id, selected_index: selectedIndex, reason },
       });
       setAnswerResult(data);
       await refreshProgress();
@@ -293,7 +286,7 @@ function App() {
     setUser(null);
     setQuestion(null);
     setAnswerResult(null);
-    setNextCountdown(null);
+    setStudentReason("");
     setProgress(null);
     setSubjectItems([]);
   }
@@ -413,6 +406,27 @@ function App() {
     );
   }
 
+  if (!isApproved(user)) {
+    return (
+      <main className="auth-page">
+        <section className="auth-panel">
+          <div className="brand-row">
+            <BookOpen size={24} />
+            <strong>문해력 레벨 테스트</strong>
+          </div>
+          <div className="pending-box">
+            <strong>{approvalTitle(user)}</strong>
+            <p>{approvalMessage(user)}</p>
+          </div>
+          <button className="secondary-button full" onClick={logout} type="button">
+            <LogOut size={18} />
+            다른 계정으로 로그인
+          </button>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -518,8 +532,12 @@ function App() {
           selectedIndex={selectedIndex}
           setSelectedIndex={setSelectedIndex}
           answerResult={answerResult}
-          nextCountdown={nextCountdown}
+          studentReason={studentReason}
+          setStudentReason={setStudentReason}
           submitAnswer={submitAnswer}
+          onNextQuestion={
+            question?.mode === "review" ? makeReviewQuestion : () => makeQuestion(question?.subject)
+          }
           loading={loading}
           questionLoading={questionLoading}
           subject={subject}
@@ -560,6 +578,21 @@ function replaceSubject(old, item) {
   const exists = list.some((subject) => subject.subject === item.subject);
   if (!exists) return [item, ...list];
   return list.map((subject) => (subject.subject === item.subject ? item : subject));
+}
+
+function isApproved(user) {
+  return user?.is_approved || user?.status === "active";
+}
+
+function approvalTitle(user) {
+  return user?.status === "blocked" ? "차단된 계정입니다." : "관리자 승인 대기 중입니다.";
+}
+
+function approvalMessage(user) {
+  if (user?.status === "blocked") {
+    return "이 계정은 현재 서비스를 사용할 수 없습니다.";
+  }
+  return "회원가입은 완료되었습니다. 관리자가 DB에서 계정을 승인하면 문제 풀이 기능을 사용할 수 있습니다.";
 }
 
 function selectedProgress(progress, subject) {
@@ -685,8 +718,10 @@ function QuizPanel({
   selectedIndex,
   setSelectedIndex,
   answerResult,
-  nextCountdown,
+  studentReason,
+  setStudentReason,
   submitAnswer,
+  onNextQuestion,
   loading,
   questionLoading,
   subject,
@@ -719,7 +754,7 @@ function QuizPanel({
         {question.options.map((option, index) => {
           const checked = selectedIndex === index;
           const solved = Boolean(answerResult);
-          const correct = answerResult?.correct_index === index;
+          const correct = answerResult?.is_correct && answerResult.correct_index === index;
           const wrong = solved && checked && !correct;
           return (
             <button
@@ -740,10 +775,29 @@ function QuizPanel({
         })}
       </div>
 
+      <label className="reason-field">
+        <span>내가 이렇게 생각한 이유</span>
+        <textarea
+          value={studentReason}
+          disabled={Boolean(answerResult)}
+          maxLength={800}
+          onChange={(event) => setStudentReason(event.target.value)}
+          placeholder="지문에서 어떤 말이나 근거를 보고 이 선택지를 골랐는지 적어보세요."
+          rows={4}
+        />
+        {!answerResult && (
+          <small>
+            {studentReason.trim().length < MIN_REASON_LENGTH
+              ? `제출하려면 ${MIN_REASON_LENGTH}자 이상 적어주세요.`
+              : "좋아요. 이제 선택과 이유를 함께 제출할 수 있습니다."}
+          </small>
+        )}
+      </label>
+
       {!answerResult ? (
         <button
           className="primary-button"
-          disabled={selectedIndex === null || loading}
+          disabled={selectedIndex === null || studentReason.trim().length < MIN_REASON_LENGTH || loading}
           onClick={submitAnswer}
           type="button"
         >
@@ -756,11 +810,30 @@ function QuizPanel({
           <div>
             <strong>
               {answerResult.is_correct
-                ? `맞췄습니다! ${nextCountdown || 1}초 후 다음 문제로 갑니다.`
-                : "다시 볼 문제입니다"}
+                ? "맞췄습니다! 해설을 충분히 읽고 다음 문제로 넘어가세요."
+                : "정답을 바로 외우기보다 한 번 더 생각해봅니다"}
             </strong>
-            <p>{answerResult.explanation}</p>
+            {answerResult.is_correct && <p>{answerResult.explanation}</p>}
+            <div className="reason-review">
+              <span>내 이유</span>
+              <p>{answerResult.student_reason}</p>
+            </div>
+            <div className="socratic-card">
+              <span>AI 피드백</span>
+              <p>{answerResult.socratic_feedback}</p>
+              <strong>생각해볼 질문</strong>
+              <p>{answerResult.socratic_question}</p>
+            </div>
             <small>{answerResult.progress.comparison_message}</small>
+            <button
+              className="secondary-button feedback-action"
+              disabled={loading}
+              onClick={onNextQuestion}
+              type="button"
+            >
+              <RefreshCw size={18} />
+              다음 문제 풀기
+            </button>
           </div>
         </article>
       )}
@@ -810,7 +883,10 @@ function HistoryList({ items }) {
             <strong>{item.subject}</strong>
             <span>{item.difficulty_label}</span>
           </div>
-          <p>{item.question}</p>
+          <div className="history-body">
+            <p>{item.question}</p>
+            {item.reason && <p className="history-reason">내 이유: {item.reason}</p>}
+          </div>
           <small className={item.is_correct ? "up" : "down"}>
             {item.is_correct ? "정답" : "오답"}
           </small>

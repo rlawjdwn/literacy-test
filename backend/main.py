@@ -27,6 +27,11 @@ DATA_DIR = ROOT_DIR / "runtime"
 DB_PATH = DATA_DIR / "literacy_app.sqlite3"
 LOCAL_TIMEZONE = ZoneInfo("Asia/Seoul")
 DAILY_REVIEW_REQUIRED_CORRECT = 20
+MIN_LEVEL = 1
+MAX_LEVEL = 18
+USER_STATUS_PENDING = "pending"
+USER_STATUS_ACTIVE = "active"
+USER_STATUS_BLOCKED = "blocked"
 
 SCHOOL_LABELS = {
     "elementary": "초등학교",
@@ -47,6 +52,7 @@ app.add_middleware(
     allow_origins=[
         "http://127.0.0.1:5173",
         "http://localhost:5173",
+        "http://10.0.2.2:5173",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -76,6 +82,7 @@ class QuestionRequest(BaseModel):
 class AnswerRequest(BaseModel):
     question_id: int
     selected_index: int = Field(ge=0, le=3)
+    reason: str = Field(min_length=5, max_length=800)
 
 
 def now_iso() -> str:
@@ -103,6 +110,17 @@ def connect_db() -> sqlite3.Connection:
     return conn
 
 
+def ensure_column(
+    db: sqlite3.Connection,
+    table: str,
+    column: str,
+    definition: str,
+) -> None:
+    columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in columns:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with closing(connect_db()) as db:
@@ -117,6 +135,7 @@ def init_db() -> None:
                 age INTEGER NOT NULL,
                 school_level TEXT NOT NULL,
                 grade INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
                 created_at TEXT NOT NULL
             );
 
@@ -197,6 +216,11 @@ def init_db() -> None:
             );
             """
         )
+        ensure_column(db, "users", "status", "TEXT NOT NULL DEFAULT 'pending'")
+        ensure_column(db, "answers", "reason", "TEXT NOT NULL DEFAULT ''")
+        ensure_column(db, "answers", "socratic_feedback", "TEXT NOT NULL DEFAULT ''")
+        ensure_column(db, "answers", "socratic_question", "TEXT NOT NULL DEFAULT ''")
+        ensure_column(db, "answers", "reasoning_quality", "TEXT NOT NULL DEFAULT 'not_reviewed'")
         db.commit()
 
 
@@ -236,12 +260,14 @@ def public_user(row: sqlite3.Row) -> dict:
         "school_level": row["school_level"],
         "school_label": SCHOOL_LABELS[row["school_level"]],
         "grade": row["grade"],
+        "status": row["status"],
+        "is_approved": row["status"] == USER_STATUS_ACTIVE,
         "expected_level": expected,
         "expected_label": level_label(expected),
     }
 
 
-def get_current_user(authorization: Optional[str] = Header(default=None)) -> dict:
+def get_authenticated_user(authorization: Optional[str] = Header(default=None)) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
 
@@ -262,6 +288,14 @@ def get_current_user(authorization: Optional[str] = Header(default=None)) -> dic
     return dict(row)
 
 
+def get_current_user(user: dict = Depends(get_authenticated_user)) -> dict:
+    if user["status"] == USER_STATUS_ACTIVE:
+        return user
+    if user["status"] == USER_STATUS_BLOCKED:
+        raise HTTPException(status_code=403, detail="차단된 계정입니다.")
+    raise HTTPException(status_code=403, detail="관리자 승인 후 사용할 수 있습니다.")
+
+
 def validate_grade(school_level: str, grade: int) -> None:
     if grade > GRADE_LIMITS[school_level]:
         label = SCHOOL_LABELS[school_level]
@@ -279,7 +313,7 @@ def expected_level(age: int, school_level: str, grade: int) -> int:
 
 
 def clamp_level(level: int) -> int:
-    return max(1, min(12, level))
+    return max(MIN_LEVEL, min(MAX_LEVEL, level))
 
 
 def level_label(level: int) -> str:
@@ -287,7 +321,39 @@ def level_label(level: int) -> str:
         return f"초등 {level}학년"
     if level <= 9:
         return f"중등 {level - 6}학년"
-    return f"고등 {level - 9}학년"
+    if level <= 12:
+        return f"고등 {level - 9}학년"
+
+    advanced_labels = {
+        13: "학부 기초",
+        14: "학부 중급",
+        15: "학부 심화",
+        16: "현업 입문",
+        17: "현업 실무",
+        18: "현업 심화",
+    }
+    return advanced_labels.get(clamp_level(level), "현업 심화")
+
+
+def difficulty_guidance(level: int) -> str:
+    level = clamp_level(level)
+    if level <= 6:
+        return "초등학생 수준의 짧은 지문, 생활 속 예시, 명확한 단서 중심"
+    if level <= 9:
+        return "중학생 수준의 개념 비교, 원인과 결과, 간단한 자료 해석"
+    if level <= 12:
+        return "고등학생 수준의 추론, 주장과 근거 평가, 낯선 개념의 맥락 이해"
+    if level == 13:
+        return "학부 1학년 수준의 기본 이론 적용, 전공 입문 용어, 짧은 사례 분석"
+    if level == 14:
+        return "학부 중급 수준의 개념 간 관계 비교, 간단한 연구/보고서 문장 해석"
+    if level == 15:
+        return "학부 심화 수준의 논증 구조 평가, 데이터나 정책/실험 결과의 한계 해석"
+    if level == 16:
+        return "현업 입문 수준의 실무 상황 판단, 요구사항과 제약 조건 읽기"
+    if level == 17:
+        return "현업 실무 수준의 트레이드오프 분석, 지표/리스크/이해관계자 관점 비교"
+    return "현업 심화 수준의 복합 문제 진단, 전략적 의사결정, 근거의 신뢰도 평가"
 
 
 def compare_to_expected(current_level: int, expected: int) -> dict:
@@ -394,6 +460,10 @@ def answered_questions_for_today(
         SELECT
             answers.is_correct,
             answers.selected_index,
+            answers.reason,
+            answers.socratic_feedback,
+            answers.socratic_question,
+            answers.reasoning_quality,
             questions.subject,
             questions.mode,
             questions.title,
@@ -602,7 +672,7 @@ def generate_question(
     recent_questions = recent_questions or []
     variation_seed = secrets.token_hex(4)
     system_prompt = """
-너는 초중고 학생에게 맞춤형 문제를 내는 교사입니다.
+너는 학습자의 현재 수준에 맞춰 문해력 문제를 내는 튜터입니다.
 반드시 JSON 하나만 반환하세요. 마크다운, 설명 문장, 코드블록은 쓰지 마세요.
 JSON 형식:
 {
@@ -616,7 +686,9 @@ JSON 형식:
 규칙:
 - options는 정확히 4개입니다.
 - correct_index는 0부터 3 사이의 숫자입니다.
-- 학생 나이와 학년보다 너무 어렵게 쓰지 않습니다.
+- 지문과 선택지는 요청 난이도에 맞춥니다.
+- 학부/현업 난이도에서는 어려운 개념을 쓰되, 한국어 문장은 불필요하게 꼬지 않습니다.
+- 현업 난이도에서는 단순 지식 암기보다 사례, 조건, 지표, 리스크, 의사결정 근거를 읽게 만듭니다.
 - 문제는 하나만 만듭니다.
 - 최근 문제와 같은 핵심 개념, 같은 제목, 같은 지문 구조, 같은 정답 논리를 반복하지 않습니다.
 - 같은 분야라도 매번 다른 하위 주제, 다른 상황, 다른 자료 해석 방식으로 냅니다.
@@ -633,6 +705,7 @@ JSON 형식:
 - 분야: {subject}
 - 테스트 종류: {mode_label}
 - 이번 문제 난이도: {level_label(difficulty)} 수준
+- 난이도 가이드: {difficulty_guidance(difficulty)}
 - 다양성 코드: {variation_seed}
 
 최근 같은 분야에서 이미 낸 문제:
@@ -641,6 +714,7 @@ JSON 형식:
 이 학생이 풀 수 있는 한국어 객관식 문제를 만들어 주세요.
 위 최근 문제와 주제나 정답 논리가 겹치면 안 됩니다.
 예를 들어 의학 분야라면 항생제만 반복하지 말고, 예방접종, 임상시험, 영양 표시, 혈압, 응급처치, 감염 예방, 의료 통계, 만성질환 관리처럼 서로 다른 하위 주제를 번갈아 사용하세요.
+학부/현업 난이도라면 같은 분야에서도 입문 지식 확인을 넘어서 자료 해석, 기준 적용, 한계 판단, 실무적 선택의 이유를 묻는 문제로 만드세요.
 """.strip()
 
     try:
@@ -683,6 +757,8 @@ def fallback_theory_note(rows: list[sqlite3.Row], subject: str) -> str:
             [
                 f"{index}. [{row['subject']}] {row['question']}",
                 f"   - 결과: {result}",
+                f"   - 내 이유: {row['reason'] or '기록 없음'}",
+                f"   - 다시 생각할 질문: {row['socratic_question'] or '기록 없음'}",
                 f"   - 핵심: {row['explanation']}",
             ]
         )
@@ -706,6 +782,10 @@ def generate_theory_note(user: dict, rows: list[sqlite3.Row], subject: str) -> d
                 "selected": selected_text,
                 "correct": correct_text,
                 "is_correct": bool(row["is_correct"]),
+                "student_reason": row["reason"],
+                "socratic_feedback": row["socratic_feedback"],
+                "follow_up_question": row["socratic_question"],
+                "reasoning_quality": row["reasoning_quality"],
                 "explanation": row["explanation"],
             }
         )
@@ -754,7 +834,7 @@ def generate_review_question(user: dict, rows: list[sqlite3.Row]) -> dict:
     difficulty = clamp_level(difficulty)
 
     system_prompt = """
-너는 학생이 지금까지 맞힌 문제를 바탕으로 종합 복습 테스트를 만드는 교사입니다.
+너는 학습자가 지금까지 맞힌 문제를 바탕으로 종합 복습 테스트를 만드는 튜터입니다.
 반드시 JSON 하나만 반환하세요. 마크다운, 설명 문장, 코드블록은 쓰지 마세요.
 JSON 형식:
 {
@@ -769,12 +849,14 @@ JSON 형식:
 - 학생이 맞힌 개념을 그대로 반복하지 말고, 서로 연결해서 확인합니다.
 - options는 정확히 4개입니다.
 - correct_index는 0부터 3 사이입니다.
+- 학부/현업 난이도에서는 단순 암기보다 사례, 지표, 리스크, 판단 기준을 연결해 묻습니다.
 """.strip()
     user_prompt = f"""
 학생:
 - 이름: {user["name"]}
 - 학교: {SCHOOL_LABELS[user["school_level"]]} {user["grade"]}학년
 - 종합 테스트 난이도: {level_label(difficulty)}
+- 난이도 가이드: {difficulty_guidance(difficulty)}
 
 지금까지 맞힌 문제 기록:
 {json.dumps(review_items, ensure_ascii=False, indent=2)}
@@ -793,6 +875,126 @@ JSON 형식:
         data = fallback_question("종합 복습", "review", difficulty)
         data["difficulty"] = difficulty
         return data
+
+
+def validate_socratic_data(data: dict, is_correct: bool) -> dict:
+    feedback = str(data.get("feedback") or "").strip()
+    follow_up = str(data.get("follow_up_question") or "").strip()
+    quality = str(data.get("reasoning_quality") or "partial").strip()
+    if quality not in {"strong", "partial", "weak"}:
+        quality = "partial"
+
+    if not feedback:
+        feedback = (
+            "선택과 이유가 잘 연결되어 있는지 지문에서 근거 문장을 다시 확인해 보세요."
+            if not is_correct
+            else "선택한 답과 이유가 지문의 핵심 근거와 잘 이어지는지 한 번 더 정리해 보세요."
+        )
+    if not follow_up:
+        follow_up = (
+            "네가 고른 선택지를 뒷받침하는 문장은 지문 어디에 있나요?"
+            if not is_correct
+            else "같은 기준을 다른 글에 적용한다면 어떤 단서를 먼저 확인할 수 있을까요?"
+        )
+
+    return {
+        "feedback": feedback,
+        "follow_up_question": follow_up,
+        "reasoning_quality": quality,
+    }
+
+
+def fallback_socratic_feedback(
+    question: sqlite3.Row,
+    selected_index: int,
+    reason: str,
+    is_correct: bool,
+) -> dict:
+    options = json.loads(question["options_json"])
+    selected_text = options[selected_index]
+    if is_correct:
+        return {
+            "feedback": (
+                f"'{selected_text}'을 고른 이유를 직접 적은 점이 중요합니다. "
+                "이제 그 이유가 지문의 어떤 표현과 연결되는지 한 문장으로 더 압축해 보세요."
+            ),
+            "follow_up_question": "이 문제와 비슷한 글을 다시 읽는다면 어떤 단서를 먼저 찾겠나요?",
+            "reasoning_quality": "strong" if len(reason) >= 30 else "partial",
+        }
+
+    return {
+        "feedback": (
+            f"'{selected_text}'을 고른 이유가 아직 지문의 핵심 단서와 충분히 연결되지 않았습니다. "
+            "정답을 바로 외우기보다 선택지와 지문 표현이 서로 맞물리는지 다시 비교해 보세요."
+        ),
+        "follow_up_question": "네가 쓴 이유를 뒷받침하는 문장과, 그 이유와 충돌하는 문장을 각각 찾을 수 있나요?",
+        "reasoning_quality": "weak" if len(reason) < 20 else "partial",
+    }
+
+
+def generate_socratic_feedback(
+    user: dict,
+    question: sqlite3.Row,
+    selected_index: int,
+    reason: str,
+    is_correct: bool,
+) -> dict:
+    options = json.loads(question["options_json"])
+    selected_text = options[selected_index]
+    base_payload = {
+        "student": {
+            "name": user["name"],
+            "school": f"{SCHOOL_LABELS[user['school_level']]} {user['grade']}학년",
+        },
+        "question": {
+            "subject": question["subject"],
+            "mode": question["mode"],
+            "title": question["title"],
+            "passage": question["passage"],
+            "question": question["question"],
+            "options": options,
+        },
+        "student_answer": {
+            "selected_option": selected_text,
+            "student_reason": reason,
+            "is_correct": is_correct,
+        },
+    }
+    if is_correct:
+        base_payload["teacher_reference"] = {
+            "correct_option": options[question["correct_index"]],
+            "explanation": question["explanation"],
+        }
+
+    system_prompt = """
+너는 초중고 학생의 문해력을 키우는 소크라틱 튜터입니다.
+학생의 선택 이유를 읽고, 학생이 근거를 스스로 다시 확인하도록 돕습니다.
+반드시 JSON 하나만 반환하세요. 마크다운, 코드블록, 추가 설명은 쓰지 마세요.
+JSON 형식:
+{
+  "feedback": "학생의 이유에 대한 짧은 피드백",
+  "follow_up_question": "학생이 지문을 다시 보며 답할 꼬리질문 1개",
+  "reasoning_quality": "strong|partial|weak"
+}
+규칙:
+- feedback은 초중고 학생이 이해할 수 있는 쉬운 말로 씁니다.
+- follow_up_question은 정답 암기가 아니라 근거 찾기, 비교하기, 자기 말로 설명하기를 유도합니다.
+- 학생이 틀렸다면 정답 선택지를 직접 말하지 말고, 지문과 선택지를 다시 비교하게 만드세요.
+- 학생이 맞혔다면 좋은 근거를 더 선명하게 정리하도록 돕고, 짧은 전이 질문을 던지세요.
+""".strip()
+    user_prompt = f"""
+다음 제출 내용을 보고 소크라틱 피드백을 JSON으로 작성하세요.
+학생이 틀린 경우에는 정답 선택지를 직접 공개하지 마세요.
+
+{json.dumps(base_payload, ensure_ascii=False, indent=2)}
+""".strip()
+
+    try:
+        raw = chat(user_prompt, system_prompt=system_prompt)
+        return validate_socratic_data(parse_json_from_text(raw), is_correct)
+    except Exception as exc:
+        print(f"[socratic-feedback] LLM failed, using fallback: {exc}")
+        return fallback_socratic_feedback(question, selected_index, reason, is_correct)
 
 
 def move_level_after_answer(row: sqlite3.Row, is_correct: bool) -> dict:
@@ -883,7 +1085,7 @@ def login(payload: LoginRequest) -> dict:
 
 
 @app.get("/api/me")
-def me(user: dict = Depends(get_current_user)) -> dict:
+def me(user: dict = Depends(get_authenticated_user)) -> dict:
     return {"user": public_user(user)}
 
 
@@ -1008,6 +1210,16 @@ def submit_answer(
 
         progress = get_or_create_progress(db, user, question["subject"])
         is_correct = payload.selected_index == question["correct_index"]
+        reason = payload.reason.strip()
+        if len(reason) < 5:
+            raise HTTPException(status_code=400, detail="선택한 이유를 5자 이상 적어주세요.")
+        socratic = generate_socratic_feedback(
+            user,
+            question,
+            payload.selected_index,
+            reason,
+            is_correct,
+        )
         moved = move_level_after_answer(progress, is_correct)
         difficulty_before = progress["current_level"]
         difficulty_after = moved["current_level"]
@@ -1036,8 +1248,9 @@ def submit_answer(
             """
             INSERT INTO answers
                 (user_id, question_id, selected_index, is_correct,
-                 difficulty_before, difficulty_after, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                 difficulty_before, difficulty_after, reason, socratic_feedback,
+                 socratic_question, reasoning_quality, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user["id"],
@@ -1046,6 +1259,10 @@ def submit_answer(
                 1 if is_correct else 0,
                 difficulty_before,
                 difficulty_after,
+                reason,
+                socratic["feedback"],
+                socratic["follow_up_question"],
+                socratic["reasoning_quality"],
                 now_iso(),
             ),
         )
@@ -1060,6 +1277,10 @@ def submit_answer(
         "is_correct": is_correct,
         "correct_index": question["correct_index"],
         "explanation": question["explanation"],
+        "student_reason": reason,
+        "socratic_feedback": socratic["feedback"],
+        "socratic_question": socratic["follow_up_question"],
+        "reasoning_quality": socratic["reasoning_quality"],
         "difficulty_before": difficulty_before,
         "difficulty_after": difficulty_after,
         "difficulty_changed": difficulty_before != difficulty_after,
@@ -1154,6 +1375,10 @@ def get_progress(user: dict = Depends(get_current_user)) -> dict:
                 answers.created_at,
                 answers.selected_index,
                 answers.is_correct,
+                answers.reason,
+                answers.socratic_feedback,
+                answers.socratic_question,
+                answers.reasoning_quality,
                 questions.subject,
                 questions.mode,
                 questions.title,
@@ -1187,6 +1412,10 @@ def get_progress(user: dict = Depends(get_current_user)) -> dict:
                 "selected_index": row["selected_index"],
                 "correct_index": row["correct_index"],
                 "is_correct": bool(row["is_correct"]),
+                "reason": row["reason"],
+                "socratic_feedback": row["socratic_feedback"],
+                "socratic_question": row["socratic_question"],
+                "reasoning_quality": row["reasoning_quality"],
                 "difficulty": row["difficulty"],
                 "difficulty_label": level_label(row["difficulty"]),
             }

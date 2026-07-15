@@ -28,6 +28,8 @@ runtime/
 # Generated teaching/output artifacts
 outputs/
 android/ANDROID_BEGINNER_CONCEPTS.md
+ANDROID_APK_BUILD_GUIDE.md
+ANDROID_90MIN_ANDROID_CLASS_CURRICULUM.md
 
 # Frontend / Vite
 frontend/node_modules/

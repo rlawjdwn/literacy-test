@@ -3,6 +3,7 @@ package com.agentedu.nativeapp.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -145,6 +146,7 @@ fun SubjectChip(label: String, pendingCount: Int, selected: Boolean, onClick: ()
 }
 
 /** 분야 칩 묶음 (최대 12개). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubjectChipsRow(items: List<SubjectItem>, selected: String, onSelect: (String) -> Unit) {
     if (items.isEmpty()) return

@@ -1,0 +1,2 @@
+# Android SDK 위치를 지정하고 이 파일을 local.properties 로 복사합니다. (macOS 예시)
+sdk.dir=/Users/YOUR_NAME/Library/Android/sdk

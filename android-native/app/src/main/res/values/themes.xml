@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose 가 실제 색상/타이포를 그리므로 여기서는 액션바 없는 얇은 베이스 테마만 둡니다. -->
+    <style name="Theme.AgentEduNative" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>

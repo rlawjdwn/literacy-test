@@ -20,6 +20,7 @@ data class TestUiState(
     val busy: Boolean = false,
     val status: String = "",
     val authUrl: String? = null, // UI 가 이 URL 로 브라우저(커스텀 탭)를 엶
+    val debugAuthUrl: String = "",
     val prompt: String = "초등학교 5학년이 이해할 만한 '경제' 주제의 4지선다 문해력 문제 1개를 JSON 으로 만들어줘.",
     val result: String = "",
     val error: String = "",
@@ -44,6 +45,7 @@ class LoginTestViewModel(app: Application) : AndroidViewModel(app) {
     fun beginLogin() {
         val pkce = CodexAuth.generatePkce()
         val st = UUID.randomUUID().toString().replace("-", "")
+        val url = CodexAuth.buildAuthorizeUrl(pkce.challenge, st)
         verifier = pkce.verifier
         expectedState = st
         _state.update {
@@ -51,13 +53,21 @@ class LoginTestViewModel(app: Application) : AndroidViewModel(app) {
                 busy = true,
                 error = "",
                 result = "",
-                status = "브라우저에서 ChatGPT 로그인을 완료하세요…",
-                authUrl = CodexAuth.buildAuthorizeUrl(pkce.challenge, st),
+                status = "로그인 콜백 서버를 준비하는 중…",
+                authUrl = null,
+                debugAuthUrl = url,
             )
         }
         viewModelScope.launch {
             try {
-                val redirect = LoopbackServer.awaitRedirect()
+                val redirect = LoopbackServer.awaitRedirect {
+                    _state.update {
+                        it.copy(
+                            status = "브라우저에서 ChatGPT 로그인을 완료하세요…",
+                            authUrl = url,
+                        )
+                    }
+                }
                 val code = redirect.code
                 if (code == null) {
                     _state.update { it.copy(busy = false, status = "", error = "로그인 코드를 받지 못했습니다(시간 초과).") }
@@ -70,7 +80,7 @@ class LoginTestViewModel(app: Application) : AndroidViewModel(app) {
                 val tokens = CodexAuth.exchangeCode(code, verifier!!)
                 store.save(tokens)
                 _state.update {
-                    it.copy(busy = false, loggedIn = true, accountId = tokens.accountId, status = "로그인 완료", error = "")
+                    it.copy(busy = false, loggedIn = true, accountId = tokens.accountId, status = "로그인 완료", error = "", debugAuthUrl = "")
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, status = "", error = e.message ?: "로그인 실패") }
@@ -79,6 +89,14 @@ class LoginTestViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun consumeAuthUrl() = _state.update { it.copy(authUrl = null) }
+
+    fun retryOpenLogin() = _state.update {
+        if (it.debugAuthUrl.isBlank()) it else it.copy(authUrl = it.debugAuthUrl, error = "")
+    }
+
+    fun reportBrowserOpenError(message: String) = _state.update {
+        it.copy(error = "브라우저를 열 수 없습니다: $message")
+    }
 
     fun setPrompt(value: String) = _state.update { it.copy(prompt = value) }
 

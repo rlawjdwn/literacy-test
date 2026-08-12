@@ -12,10 +12,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 /**
  * chatgpt.com/backend-api/codex 의 Responses API 를 스트리밍 호출합니다.
@@ -26,11 +24,7 @@ import java.util.concurrent.TimeUnit
  */
 class CodexClient(private val store: TokenStore) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val http = HttpClients.default
 
     suspend fun chat(systemPrompt: String, message: String): String = withContext(Dispatchers.IO) {
         val token = ensureToken()

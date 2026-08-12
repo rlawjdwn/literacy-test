@@ -1,7 +1,8 @@
 package com.agentedu.fullnative.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,14 +42,22 @@ fun LoginTestScreen(vm: LoginTestViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // ViewModel 이 로그인 URL 을 내면 커스텀 탭으로 엽니다.
+    // ViewModel 이 로그인 URL 을 내면 기본 브라우저로 엽니다.
     androidx.compose.runtime.LaunchedEffect(state.authUrl) {
         val url = state.authUrl
         if (!url.isNullOrBlank()) {
-            runCatching {
-                CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                }
+                context.startActivity(intent)
+            } catch (e: ActivityNotFoundException) {
+                vm.reportBrowserOpenError(e.message ?: "브라우저 앱 없음")
+            } catch (e: Exception) {
+                vm.reportBrowserOpenError(e.message ?: "알 수 없는 오류")
+            } finally {
+                vm.consumeAuthUrl()
             }
-            vm.consumeAuthUrl()
         }
     }
 
@@ -90,6 +99,18 @@ fun LoginTestScreen(vm: LoginTestViewModel) {
                     Button(onClick = { vm.beginLogin() }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text("  ChatGPT 로 로그인")
+                    }
+                    if (state.debugAuthUrl.isNotBlank() && state.busy) {
+                        OutlinedButton(onClick = { vm.retryOpenLogin() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("로그인 창 다시 열기")
+                        }
+                        SelectionContainer {
+                            Text(
+                                "브라우저가 null 페이지로 이동하면 위 버튼으로 다시 열거나, 이 URL을 다른 브라우저에 붙여넣어 보세요.\n${state.debugAuthUrl}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 } else {
                     OutlinedButton(onClick = { vm.logout() }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {

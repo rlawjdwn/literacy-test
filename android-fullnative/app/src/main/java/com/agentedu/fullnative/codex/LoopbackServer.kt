@@ -16,11 +16,15 @@ import java.net.URLDecoder
 object LoopbackServer {
     data class Redirect(val code: String?, val state: String?)
 
-    suspend fun awaitRedirect(timeoutMs: Int = 180_000): Redirect = withContext(Dispatchers.IO) {
+    suspend fun awaitRedirect(
+        timeoutMs: Int = 180_000,
+        onListening: () -> Unit = {},
+    ): Redirect = withContext(Dispatchers.IO) {
         ServerSocket().use { server ->
             server.reuseAddress = true
             server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), CodexAuth.CALLBACK_PORT))
             server.soTimeout = timeoutMs
+            onListening()
             while (true) {
                 val socket = try {
                     server.accept()

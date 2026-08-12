@@ -10,7 +10,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.FormBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -30,7 +29,7 @@ object CodexAuth {
     const val SCOPE = "openid profile email offline_access"
     const val CALLBACK_PORT = 1455
 
-    private val http = OkHttpClient()
+    private val http = HttpClients.default
     private val json = Json { ignoreUnknownKeys = true }
 
     data class Pkce(val verifier: String, val challenge: String)

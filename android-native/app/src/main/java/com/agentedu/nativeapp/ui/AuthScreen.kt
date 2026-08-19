@@ -59,7 +59,7 @@ fun AuthScreen(state: UiState, vm: EduViewModel) {
                         modifier = Modifier.size(26.dp),
                     )
                     Text(
-                        "  문해력 레벨 테스트",
+                        "  소크라틱 에이전트 : 생각하는 문해력 테스트",
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }

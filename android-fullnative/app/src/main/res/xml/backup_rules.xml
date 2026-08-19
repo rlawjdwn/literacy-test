@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- OAuth 토큰은 다른 기기로 복원하지 않습니다. -->
+    <exclude domain="sharedpref" path="codex_auth.xml" />
+    <exclude domain="sharedpref" path="student_profile.xml" />
+    <exclude domain="sharedpref" path="learning_draft.xml" />
+    <exclude domain="database" path="agent_edu.db" />
+    <exclude domain="database" path="agent_edu.db-shm" />
+    <exclude domain="database" path="agent_edu.db-wal" />
+</full-backup-content>

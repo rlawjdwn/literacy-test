@@ -291,14 +291,31 @@ function App() {
     setSubjectItems([]);
   }
 
+  function BrandHeader() {
+    return (
+      <div className="brand-row">
+        <div className="brand-avatar" aria-hidden="true">
+          <div className="socrates-face">
+            <span className="socrates-hair" />
+            <span className="socrates-eye left" />
+            <span className="socrates-eye right" />
+            <span className="socrates-nose" />
+            <span className="socrates-beard" />
+          </div>
+        </div>
+        <div className="brand-stack">
+          <span className="brand-topline">소크라틱 에이전트</span>
+          <strong className="brand-bottomline">생각하는 문해력 테스트</strong>
+        </div>
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <main className="auth-page">
         <section className="auth-panel">
-          <div className="brand-row">
-            <BookOpen size={24} />
-            <strong>문해력 레벨 테스트</strong>
-          </div>
+          <BrandHeader />
 
           <div className="segmented">
             <button
@@ -410,10 +427,7 @@ function App() {
     return (
       <main className="auth-page">
         <section className="auth-panel">
-          <div className="brand-row">
-            <BookOpen size={24} />
-            <strong>문해력 레벨 테스트</strong>
-          </div>
+          <BrandHeader />
           <div className="pending-box">
             <strong>{approvalTitle(user)}</strong>
             <p>{approvalMessage(user)}</p>
@@ -430,10 +444,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <div className="brand-row">
-          <BookOpen size={24} />
-          <strong>문해력 레벨 테스트</strong>
-        </div>
+        <BrandHeader />
         <div className="user-pill">
           <span>{user.name}</span>
           <button onClick={logout} title="로그아웃" type="button">

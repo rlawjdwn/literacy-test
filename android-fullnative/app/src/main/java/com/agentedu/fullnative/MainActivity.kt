@@ -4,9 +4,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.agentedu.fullnative.ui.LoginTestScreen
-import com.agentedu.fullnative.ui.LoginTestViewModel
+import com.agentedu.fullnative.ui.AppRoot
+import com.agentedu.fullnative.ui.EduViewModel
 import com.agentedu.fullnative.ui.theme.FullNativeTheme
 
 class MainActivity : ComponentActivity() {
@@ -15,8 +16,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             FullNativeTheme {
-                val vm: LoginTestViewModel = viewModel()
-                LoginTestScreen(vm)
+                val container = remember { AppContainer(applicationContext) }
+                val vm: EduViewModel = viewModel(factory = EduViewModel.factory(container))
+                AppRoot(vm)
             }
         }
     }

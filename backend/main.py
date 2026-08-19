@@ -12,7 +12,7 @@ from datetime import datetime, time, timezone
 from pathlib import Path
 from typing import Literal, Optional
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,7 +25,12 @@ from openai_codex_auth import chat
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "runtime"
 DB_PATH = DATA_DIR / "literacy_app.sqlite3"
-LOCAL_TIMEZONE = ZoneInfo("Asia/Seoul")
+
+try:
+    LOCAL_TIMEZONE = ZoneInfo("Asia/Seoul")
+except ZoneInfoNotFoundError:
+    LOCAL_TIMEZONE = timezone.utc
+
 DAILY_REVIEW_REQUIRED_CORRECT = 20
 MIN_LEVEL = 1
 MAX_LEVEL = 18

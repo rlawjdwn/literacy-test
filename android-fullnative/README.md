@@ -1,75 +1,63 @@
-# Agent Edu Full Native (백엔드 없이)
+# Agent Edu Full Native
 
-로컬 백엔드(FastAPI)를 켜지 않고, **앱이 직접 ChatGPT(Codex) 로그인 → LLM 호출**을 하는 버전입니다.
-`openai_codex_auth.py` 의 OAuth(PKCE) 로그인과 Responses API 스트리밍 호출을 Kotlin 으로 옮겼습니다.
+FastAPI나 React 서버 없이 Android 기기에서 실행되는 Kotlin + Jetpack Compose 학습 앱입니다.
 
-기존 `../android/`(WebView), `../android-native/`(네이티브 UI + 로컬 백엔드) 는 그대로 두고,
-이 폴더는 별도의 Gradle 프로젝트입니다.
+첫 실행에서 학습자의 나이와 학습 단계(초등·중등·고등·대학·현업)를 입력하면 앱이 시작 난이도를 계산합니다. 회원가입과 관리자 승인 과정은 없습니다. 문제, 답안, 난이도, 이론집은 Room 데이터베이스에 로컬 저장됩니다.
 
-## 왜 백엔드가 필요 없나
+AI 문제와 피드백 생성에는 사용자가 직접 연결한 ChatGPT(Codex) 로그인을 사용합니다. 이름·나이·학교 정보는 AI 요청에 포함하지 않고, 기기에서 계산한 난이도 단계만 전달합니다.
 
-`openai_codex_auth.py` 는 서버 전용이 아니라 **표준 OAuth 2.0 + HTTPS 호출**입니다:
+## 주요 기능
 
-1. PKCE 생성 → `auth.openai.com/oauth/authorize` 에서 ChatGPT 로그인
-2. `http://localhost:1455/auth/callback?code=...` 로 리다이렉트되는 code 를 앱 내부 루프백 서버가 수신
-3. `oauth/token` 에서 access/refresh 토큰 교환 → 기기에 저장
-4. 그 토큰을 Bearer 로 `chatgpt.com/backend-api/codex/responses` 스트리밍 호출
+- 기기 내 학습자 프로필과 맞춤 시작 난이도
+- 문해력·용어 문제 생성 및 미완료 문제 이어 풀기
+- 선택 이유 작성, 채점, 소크라틱 피드백
+- 2회 연속 정답·오답에 따른 18단계 난이도 조정
+- 오늘 미션과 종합 복습 테스트
+- 분야별 진도, 전체 정답률, 최근 풀이 기록
+- 오늘 풀이 기반 이론집 생성과 Android 공유 시트
+- Room 기반 로컬 저장과 작성 중 답안 복구
+- 네트워크 실패 시 기기에 준비된 문제·피드백 사용
+- Android Keystore를 이용한 OAuth 토큰 암호화
+- 토큰·프로필·학습 DB의 Android 백업 제외
 
-이 4단계를 앱이 직접 하므로 로컬 서버가 필요 없습니다.
+## 앱 흐름
 
-## 🚧 지금은 1단계 (검증용)
+1. 이름 또는 별명(선택), 나이, 현재 학습 단계를 입력합니다.
+2. ChatGPT 계정을 연결합니다.
+3. 분야와 문제 유형을 고르고 문제를 생성합니다.
+4. 선택지와 선택한 이유를 제출합니다.
+5. 피드백을 확인하고 다음 문제를 풉니다.
+6. 이론집과 기록 탭에서 로컬 학습 결과를 확인합니다.
 
-이 엔드포인트(`chatgpt.com/backend-api/codex`)는 **비공식**이라, 앱에서 호출할 때 필요한
-**헤더가 정확해야** 통과합니다. 그리고 개발 머신에서는 이걸 테스트할 수 없어서,
-먼저 **"로그인 → 테스트 요청 한 번"** 만 되는 얇은 화면으로 기기에서 검증합니다.
-
-- ✅ ChatGPT 로 로그인 (커스텀 탭 + 루프백 서버)
-- ✅ 프롬프트 입력 → `responses` 스트리밍 호출 → 응답 표시
-
-**이 호출이 기기에서 성공하면** → 2단계에서 나머지를 붙입니다.
-
-## 2단계 (검증 성공 후 예정)
-
-- 난이도 계산·연속정답 승급, 문제/기록 로컬 저장(Room)
-- 문제 생성 / 소크라틱 피드백 / 이론집 프롬프트 (backend/main.py 로직 이식)
-- 승인 게이트 제거 → 기기 내 프로필(이름/나이/학년)
-- android-native 의 3탭 UI(학습/이론집/기록) 재사용
-
-## 구조 (1단계)
+## 구조
 
 ```text
 app/src/main/java/com/agentedu/fullnative/
+  AppContainer.kt
   MainActivity.kt
-  codex/
-    CodexAuth.kt        PKCE + authorize URL + 토큰 교환/리프레시 + account_id 디코드
-    LoopbackServer.kt   localhost:1455 로 오는 리다이렉트 code 수신
-    TokenStore.kt       토큰 저장(SharedPreferences)
-    CodexClient.kt      responses 스트리밍 호출 (SSE 파싱) + 토큰 자동 리프레시
-  ui/
-    LoginTestViewModel.kt
-    LoginTestScreen.kt
-    theme/Theme.kt
+  codex/       OAuth, 토큰 저장, 스트리밍 LLM 클라이언트
+  data/        프로필·임시답안 저장, 학습 Repository
+  data/local/  Room 엔티티, DAO, 데이터베이스
+  domain/      난이도와 연속 정답·오답 규칙
+  llm/         교체 가능한 LlmGateway
+  model/       화면과 도메인 모델
+  ui/          프로필, 학습, 이론집, 기록, 설정 화면
 ```
 
-## 실행
+## 빌드
 
-Android Studio 로 `android-fullnative/` 폴더를 열고 Run.
-**백엔드/프론트 모두 켤 필요 없습니다.**
+Android Studio에서 `android-fullnative/`를 열고 실행합니다. 백엔드와 프론트엔드는 필요하지 않습니다.
 
-1. 앱 실행 → **ChatGPT 로 로그인** → 브라우저에서 로그인 완료 → 앱으로 복귀(로그인됨 표시)
-2. 프롬프트 확인 후 **요청 보내기** → 응답이 뜨면 1단계 성공 ✅
+CLI에서는 Android SDK와 Gradle이 준비된 환경에서 다음을 실행합니다.
 
-## 호출이 실패하면 (헤더 조정 포인트)
+```bash
+gradle testDebugUnitTest assembleDebug
+```
 
-`CodexClient.chat()` 의 요청 헤더를 조정해야 할 수 있습니다:
+현재 버전은 `0.2.0`(`versionCode 2`)입니다.
 
-- `originator` 값 (현재 `codex_cli_rs`)
-- `chatgpt-account-id` (JWT 에서 자동 추출해 첨부 중)
-- 필요 시 `OpenAI-Beta`, `session_id`, `User-Agent` 추가
+## 주의
 
-실패 시 나오는 **HTTP 상태코드 + 에러 본문**을 알려주시면 헤더를 맞추겠습니다.
-
-## 참고 / 주의
-
-- 이 방식은 비공식 엔드포인트에 의존하므로 OpenAI 쪽 변경에 취약합니다(학습/개인용).
-- 토큰은 사용자 본인 것이며 기기 로컬(SharedPreferences)에만 저장됩니다.
+- 현재 ChatGPT 연결은 `chatgpt.com/backend-api/codex` 엔드포인트에 의존하므로 외부 변경의 영향을 받을 수 있습니다. 호출부를 `LlmGateway`로 격리해 이후 다른 구현으로 교체할 수 있게 했습니다.
+- 공식 OpenAI API 키를 APK에 넣지 않습니다.
+- 다중 기기 동기화, 관리자 계정, 회원가입 기능은 의도적으로 포함하지 않습니다.

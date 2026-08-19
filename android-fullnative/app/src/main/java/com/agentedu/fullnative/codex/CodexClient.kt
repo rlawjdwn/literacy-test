@@ -1,6 +1,8 @@
 package com.agentedu.fullnative.codex
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
@@ -25,6 +27,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class CodexClient(private val store: TokenStore) {
     private val json = Json { ignoreUnknownKeys = true }
     private val http = HttpClients.default
+    private val refreshMutex = Mutex()
 
     suspend fun chat(systemPrompt: String, message: String): String = withContext(Dispatchers.IO) {
         val token = ensureToken()
@@ -54,7 +57,13 @@ class CodexClient(private val store: TokenStore) {
         http.newCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) {
                 val err = resp.body?.string().orEmpty()
-                throw CodexException("요청 실패 (${resp.code}): ${err.take(500)}")
+                val message = when (resp.code) {
+                    401 -> "로그인이 만료되었습니다. ChatGPT에 다시 연결해 주세요."
+                    429 -> "요청이 많습니다. 잠시 후 다시 시도해 주세요."
+                    in 500..599 -> "AI 서비스가 잠시 불안정합니다. 잠시 후 다시 시도해 주세요."
+                    else -> "요청 실패 (${resp.code}): ${err.take(300)}"
+                }
+                throw CodexException(message)
             }
             val source = resp.body?.source() ?: throw CodexException("빈 응답입니다.")
             val sb = StringBuilder()
@@ -69,18 +78,18 @@ class CodexClient(private val store: TokenStore) {
                     sb.append(event["delta"]?.jsonPrimitive?.contentOrNull ?: "")
                 }
             }
-            sb.toString()
+            sb.toString().ifBlank { throw CodexException("AI 응답이 비어 있습니다. 다시 시도해 주세요.") }
         }
     }
 
-    private suspend fun ensureToken(): String {
+    private suspend fun ensureToken(): String = refreshMutex.withLock {
         val access = store.accessToken ?: throw CodexException("로그인이 필요합니다.")
         val now = System.currentTimeMillis() / 1000
-        if (now < store.expiresAt - 300) return access
-        val refresh = store.refreshToken ?: throw CodexException("리프레시 토큰이 없습니다. 다시 로그인하세요.")
+        if (now < store.expiresAt - 300) return@withLock access
+        val refresh = store.refreshToken ?: throw CodexException("로그인이 만료되었습니다. 다시 연결해 주세요.")
         val tokens = CodexAuth.refresh(refresh)
         store.save(tokens)
-        return tokens.accessToken
+        tokens.accessToken
     }
 
     companion object {
